@@ -26,6 +26,8 @@ python3 -B demo.py
 | `GET /status` | `change_id` | 原申请、状态和裁决信息。状态为 `pending`、`applied` 或 `rejected` |
 | `POST /beat` | `session_id`、`beat` | `frame`、实际 `attacks`、当拍自然 `stops`、本拍 `change` 或空值 |
 | `POST /release` | `session_id`、`touch_id` | 已实际停止的原触键、拍位、顺序和停止原因 |
+| `POST /loop` | `session_id`、`end_beat`、`rounds` | `loop_id`、首个实奏拍 `first_beat`，从下一原谱拍起到 `end_beat` 前循环 |
+| `POST /stop_loop` | `session_id`、`loop_id` | `loop_id`、预计接回的实奏拍 `resume_beat`，取消后续轮次 |
 | `POST /close` | `session_id` | 固定 `report_id`，同场重复关场复领原号 |
 | `GET /report` | `report_id` | 固定报告及按实奏顺序排列的明细 |
 

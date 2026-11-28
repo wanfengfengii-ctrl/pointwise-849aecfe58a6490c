@@ -1,4 +1,3 @@
-import json
 from dataclasses import dataclass
 
 from clock.attacks import Attack, record_attack
@@ -9,21 +8,10 @@ from desk.handoff import ChangeoverOffer
 from desk.storage import BusinessError
 from play.allocation import allocate_notes
 from play.channels import PlaybackFrame, emit_beat
+from play.loops import active_loop, mark_resumed, round_instance, segment_notes, tail_schedule
+from play.state import PlaybackState, ScheduledNote, playback_state, save_playback_state
 from play.voices import active_voices, start_voice
 from score.editions import Edition
-from score.notes import ScoreNote
-
-
-@dataclass(frozen=True)
-class ScheduledNote:
-    note: ScoreNote
-    channel: int
-
-
-@dataclass(frozen=True)
-class PlaybackState:
-    edition_id: int
-    pending: tuple[ScheduledNote, ...]
 
 
 @dataclass(frozen=True)
@@ -44,26 +32,7 @@ class BeatResult:
     attacks: list[Attack]
     stops: list[Release]
     change: ChangeoverDecision | None
-
-
-def _save_state(db, session_id, state):
-    pending = [{'note': entry.note.to_record(), 'channel': entry.channel} for entry in state.pending]
-    db.execute(
-        '''INSERT INTO playback (session_id, edition_id, pending) VALUES (?, ?, ?)
-           ON CONFLICT (session_id) DO UPDATE SET edition_id = excluded.edition_id, pending = excluded.pending''',
-        (session_id, state.edition_id, json.dumps(pending)),
-    )
-
-
-def playback_state(db, session_id) -> PlaybackState:
-    row = db.execute('SELECT edition_id, pending FROM playback WHERE session_id = ?', (session_id,)).fetchone()
-    if row is None:
-        raise RuntimeError('session is missing its playback plan')
-    pending = tuple(
-        ScheduledNote(ScoreNote.from_record(item['note']), item['channel'])
-        for item in json.loads(row['pending'])
-    )
-    return PlaybackState(row['edition_id'], pending)
+    loop: dict | None = None
 
 
 def _schedule(notes, channels):
@@ -75,8 +44,15 @@ def start_playback(db, session_id, edition: Edition) -> PlaybackState:
     if assignment is None:
         raise BusinessError(409, 'unplayable_score', 'initial edition cannot play on two channels')
     state = PlaybackState(edition.edition_id, _schedule(edition.notes, assignment.channels))
-    _save_state(db, session_id, state)
+    save_playback_state(db, session_id, state)
     return state
+
+
+def record_source(db, touch_id, source_beat, loop_round):
+    db.execute(
+        'INSERT INTO attack_sources (touch_id, source_beat, loop_round) VALUES (?, ?, ?)',
+        (touch_id, source_beat, loop_round),
+    )
 
 
 def _decide_change(db, session_id, beat, state, offer, sounding):
@@ -99,6 +75,45 @@ def _decide_change(db, session_id, beat, state, offer, sounding):
     return state, decision
 
 
+def _attack_note(db, session_id, beat, edition_id, note, channel, source_beat=None, loop_round=None):
+    attack = record_attack(db, session_id, beat, edition_id, note.note_id, channel)
+    if source_beat is not None:
+        record_source(db, attack.touch_id, source_beat, loop_round)
+    return attack, start_voice(db, attack, note)
+
+
+def _loop_step(db, session_id, beat, loop, sounding):
+    """Attacks and pending replacements contributed by the loop at this beat."""
+    segment, tail = segment_notes(db, loop)
+    if beat < loop.tail_start:
+        round_index = 1 + (beat - loop.start_beat) // loop.length
+        channels = loop.plan.round_channels[round_index - 1]
+        attacks = []
+        for index, note in enumerate(segment):
+            shifted = round_instance(loop, note, round_index)
+            if shifted.start == beat:
+                attack, voice = _attack_note(
+                    db, session_id, beat, loop.edition_id, shifted, channels[index],
+                    source_beat=note.start, loop_round=round_index,
+                )
+                attacks.append(attack)
+                sounding.append(voice)
+        return attacks, (), {'loop_id': loop.loop_id, 'round': round_index}
+
+    mark_resumed(db, loop, beat)
+    attacks, remaining = [], []
+    for shifted, channel, source_beat in tail_schedule(loop, tail):
+        if shifted.start == beat:
+            attack, voice = _attack_note(
+                db, session_id, beat, loop.edition_id, shifted, channel, source_beat=source_beat,
+            )
+            attacks.append(attack)
+            sounding.append(voice)
+        else:
+            remaining.append(ScheduledNote(shifted, channel, source_beat=source_beat))
+    return attacks, tuple(remaining), {'loop_id': loop.loop_id, 'resumed': True}
+
+
 def advance_beat(db, session_id, beat, offer: ChangeoverOffer | None = None) -> BeatResult:
     position = require_next(db, session_id, beat)
     state = playback_state(db, session_id)
@@ -113,19 +128,27 @@ def advance_beat(db, session_id, beat, offer: ChangeoverOffer | None = None) -> 
     if offer is not None:
         state, decision = _decide_change(db, session_id, beat, state, offer, sounding)
 
-    attacks, remaining = [], []
-    for entry in state.pending:
-        if entry.note.start == beat:
-            attack = record_attack(db, session_id, beat, state.edition_id, entry.note.note_id, entry.channel)
-            sounding.append(start_voice(db, attack, entry.note))
-            attacks.append(attack)
-        else:
-            remaining.append(entry)
+    loop = active_loop(db, session_id)
+    loop_meta = None
+    if loop is not None:
+        attacks, remaining, loop_meta = _loop_step(db, session_id, beat, loop, sounding)
+    else:
+        attacks, remaining = [], []
+        for entry in state.pending:
+            if entry.note.start == beat:
+                attack, voice = _attack_note(
+                    db, session_id, beat, state.edition_id, entry.note, entry.channel,
+                    source_beat=entry.source_beat, loop_round=entry.loop_round,
+                )
+                attacks.append(attack)
+                sounding.append(voice)
+            else:
+                remaining.append(entry)
 
     frame = emit_beat(db, session_id, beat, state.edition_id, sounding)
-    _save_state(db, session_id, PlaybackState(state.edition_id, tuple(remaining)))
+    save_playback_state(db, session_id, PlaybackState(state.edition_id, tuple(remaining)))
     commit_beat(db, position)
-    return BeatResult(frame, attacks, stops, decision)
+    return BeatResult(frame, attacks, stops, decision, loop_meta)
 
 
 def playback_finished(db, session_id) -> bool:

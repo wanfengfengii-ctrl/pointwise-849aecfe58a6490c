@@ -66,3 +66,20 @@ CREATE TABLE IF NOT EXISTS reports (
     session_id INTEGER NOT NULL UNIQUE REFERENCES sessions,
     payload TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS loops (
+    loop_id INTEGER PRIMARY KEY,
+    session_id INTEGER NOT NULL UNIQUE REFERENCES sessions,
+    edition_id INTEGER NOT NULL REFERENCES editions,
+    start_beat INTEGER NOT NULL CHECK (start_beat > 0),
+    end_beat INTEGER NOT NULL CHECK (end_beat > start_beat),
+    rounds INTEGER NOT NULL CHECK (rounds IN (2, 3)),
+    state TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'resumed')),
+    cancelled_round INTEGER,
+    resume_beat INTEGER,
+    plan TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS attack_sources (
+    touch_id INTEGER PRIMARY KEY REFERENCES attacks,
+    source_beat INTEGER NOT NULL,
+    loop_round INTEGER
+);

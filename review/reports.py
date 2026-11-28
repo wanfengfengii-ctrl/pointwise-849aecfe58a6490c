@@ -11,6 +11,7 @@ class Report:
     initial_edition_id: int
     final_edition_id: int
     events: list[dict]
+    loop: dict | None = None
 
 
 def _read_report(row):
@@ -18,12 +19,14 @@ def _read_report(row):
     return Report(row['report_id'], row['session_id'], **payload)
 
 
-def seal_report(db, session_id, initial_edition_id, final_edition_id, trace) -> Report:
+def seal_report(db, session_id, initial_edition_id, final_edition_id, trace, loop=None) -> Report:
     payload = {
         'initial_edition_id': initial_edition_id,
         'final_edition_id': final_edition_id,
         'events': [asdict(event) for event in trace],
     }
+    if loop is not None:
+        payload['loop'] = loop
     row = db.execute('INSERT INTO reports (session_id, payload) VALUES (?, ?)', (session_id, json.dumps(payload)))
     return Report(row.lastrowid, session_id, **payload)
 

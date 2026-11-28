@@ -13,6 +13,8 @@ _WRITES = {
     '/change': ('session_id', 'edition_id', 'beat'),
     '/beat': ('session_id', 'beat'),
     '/release': ('session_id', 'touch_id'),
+    '/loop': ('session_id', 'end_beat', 'rounds'),
+    '/stop_loop': ('session_id', 'loop_id'),
     '/close': ('session_id',),
 }
 _READS = {'/status': 'change_id', '/report': 'report_id'}

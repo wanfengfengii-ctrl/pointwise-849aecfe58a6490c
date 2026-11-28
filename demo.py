@@ -99,6 +99,39 @@ def play_case(client, original, candidate, release_when):
     return {'status': status['status'], 'beat_3': voice_bends(third['frame'])}, reported_attacks
 
 
+def play_loop_case(client, score):
+    edition = client.post('/freeze', **score)['edition_id']
+    session = client.post('/open', edition_id=edition)['session_id']
+    client.post('/beat', session_id=session, beat=1)
+    loop = client.post('/loop', session_id=session, end_beat=4, rounds=2)
+    assert loop['first_beat'] == 2
+    first_round = {beat: client.post('/beat', session_id=session, beat=beat) for beat in (2, 3)}
+    assert all(output['loop'] == {'loop_id': loop['loop_id'], 'round': 1} for output in first_round.values())
+    stopped = client.post('/stop_loop', session_id=session, loop_id=loop['loop_id'])
+    assert stopped['resume_beat'] == 4
+    resumed = client.post('/beat', session_id=session, beat=4)
+    assert resumed['loop'] == {'loop_id': loop['loop_id'], 'resumed': True}
+    tail = [(attack['note_id'], attack['beat']) for attack in resumed['attacks']]
+    for beat in range(5, 8):
+        client.post('/beat', session_id=session, beat=beat)
+    receipt = client.post('/close', session_id=session)
+    report = client.get('/report', report_id=receipt['report_id'])
+    assert report['loop'] == {'loop_id': loop['loop_id'], 'resume_beat': 4}
+    shared = [
+        {'beat': event['beat'], 'origin': event['data']['origin']}
+        for event in report['events']
+        if event['kind'] == 'attack' and event['data']['note_id'] == 'Q'
+    ]
+    assert [(item['beat'], item['origin']['source_beat'], item['origin']['loop_round']) for item in shared] == [(3, 3, 1)]
+    return {
+        'loop_id': loop['loop_id'],
+        'first_round': {str(beat): output['loop'] for beat, output in first_round.items()},
+        'stop': stopped,
+        'resume': {'beat': 4, 'loop': resumed['loop'], 'tail_attacks': tail},
+        'report_shared_attacks': shared,
+    }
+
+
 def run():
     initial = sample('initial.json')
     replacements = sample('replacements.json')
@@ -129,6 +162,15 @@ def run():
                     'oracle': '手算第 3 拍各声部所需弯音，保留未停 P 的通道 1；按实际起音版号核对复盘。',
                 }
                 print('POINTWISE_SCENARIO ' + json.dumps(evidence, ensure_ascii=False, sort_keys=True))
+            loop_evidence = play_loop_case(client, sample('loops.json')['shared_exit'])
+            print('POINTWISE_SCENARIO ' + json.dumps({
+                'case_id': 'T9.LoopExit',
+                'input': {'score': sample('loops.json')['shared_exit'], 'end_beat': 4, 'rounds': 2},
+                'actual': loop_evidence,
+                'code_paths': ['play/loops.py', 'play/cutover.py', 'play/allocation.py',
+                               'review/attribution.py', 'desk/service.py'],
+                'oracle': '首轮实奏拍 2、3，退出后实奏拍 4 接回尾句；Q 只按首轮起音一次且复盘指向原谱拍 3。',
+            }, ensure_ascii=False, sort_keys=True))
 
 
 if __name__ == '__main__':

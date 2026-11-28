@@ -27,6 +27,9 @@ def get_changeover(db, change_id) -> Changeover:
 
 def request_change(db, session_id, edition: Edition, target_beat) -> Changeover:
     require_open_session(db, session_id)
+    from play.loops import active_loop
+    if active_loop(db, session_id) is not None:
+        raise BusinessError(409, 'loop_active', 'the loop must resume before changing score')
     if target_beat <= beat_position(db, session_id).last_beat:
         raise BusinessError(409, 'elapsed_beat', 'change requires an unplayed beat')
     exists = db.execute(

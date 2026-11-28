@@ -8,6 +8,7 @@ from desk.sessions import open_session, require_open_session
 from desk.status import change_status
 from desk.storage import BusinessError, RehearsalStore, require_positive_integer
 from play.cutover import advance_beat, start_playback
+from play.loops import request_loop, stop_loop
 from review.closing import close_session
 from review.reports import get_report
 from score.drafts import read_draft
@@ -55,6 +56,19 @@ class RehearsalService:
             require_open_session(db, session_id)
             return asdict(record_release(db, session_id, touch_id))
 
+    def loop(self, session_id, end_beat, rounds):
+        require_positive_integer(session_id, 'session_id')
+        require_positive_integer(end_beat, 'end_beat')
+        require_positive_integer(rounds, 'rounds')
+        with self.store.transaction() as db:
+            return request_loop(db, session_id, end_beat, rounds)
+
+    def stop_loop(self, session_id, loop_id):
+        require_positive_integer(session_id, 'session_id')
+        require_positive_integer(loop_id, 'loop_id')
+        with self.store.transaction() as db:
+            return stop_loop(db, session_id, loop_id)
+
     def beat(self, session_id, beat):
         require_positive_integer(session_id, 'session_id')
         require_positive_integer(beat, 'beat')
@@ -65,7 +79,10 @@ class RehearsalService:
             result = advance_beat(db, session_id, beat, offer)
             if result.change is not None:
                 accept_decision(db, result.change)
-            return asdict(result)
+            output = asdict(result)
+            if output['loop'] is None:
+                del output['loop']
+            return output
 
     def status(self, change_id):
         require_positive_integer(change_id, 'change_id')
@@ -81,4 +98,7 @@ class RehearsalService:
     def report(self, report_id):
         require_positive_integer(report_id, 'report_id')
         with self.store.transaction(write=False) as db:
-            return asdict(get_report(db, report_id))
+            report = asdict(get_report(db, report_id))
+        if report['loop'] is None:
+            del report['loop']
+        return report
