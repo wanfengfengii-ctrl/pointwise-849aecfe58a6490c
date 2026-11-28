@@ -1,0 +1,30 @@
+{
+  "shared_exit": {
+    "title": "保留两个长音接回尾句",
+    "notes": [
+      {"note_id": "A", "start": 1, "end": 2, "bends": {"1": 0}},
+      {"note_id": "P", "start": 1, "end": 6, "bends": {"1": 20, "2": 20, "3": 20, "4": 20, "5": 20}},
+      {"note_id": "Q", "start": 3, "end": 6, "bends": {"3": 20, "4": 20, "5": 20}},
+      {"note_id": "T", "start": 4, "end": 5, "bends": {"4": -20}}
+    ]
+  },
+  "shared_continue": {
+    "title": "首轮用同一通道保住重奏",
+    "notes": [
+      {"note_id": "A", "start": 1, "end": 2, "bends": {"1": 0}},
+      {"note_id": "P", "start": 1, "end": 6, "bends": {"1": 20, "2": 20, "3": 0, "4": 20, "5": 0}},
+      {"note_id": "Q", "start": 2, "end": 4, "bends": {"2": 0, "3": 0}},
+      {"note_id": "R", "start": 3, "end": 5, "bends": {"3": 0, "4": 20}},
+      {"note_id": "T", "start": 4, "end": 5, "bends": {"4": 20}}
+    ]
+  },
+  "no_room": {
+    "title": "第二轮同拍三种弯音",
+    "notes": [
+      {"note_id": "A", "start": 1, "end": 2, "bends": {"1": 0}},
+      {"note_id": "P", "start": 1, "end": 6, "bends": {"1": 20, "2": 20, "3": 20, "4": 20, "5": 20}},
+      {"note_id": "Q", "start": 3, "end": 6, "bends": {"3": 30, "4": 20, "5": 40}},
+      {"note_id": "T", "start": 4, "end": 5, "bends": {"4": 20}}
+    ]
+  }
+}
